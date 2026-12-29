@@ -1,7 +1,7 @@
 // serve/web/sidebar.js - the sidebar (new chat, search, Models, Monitor, Settings; the chats: pinned, in folders, then by day;
 // the model's status and what it saved against its API), a chat's ⋯ menu, and the search dialog.
 import {html, useEffect, useLayoutEffect, useMemo, useRef, useState} from "./preact.js";
-import {MOD, SUPPORT_URL, api, ctxfmt, dayGroup, fmt, isPhone, modelName, relTime, store} from "./lib.js";
+import {MOD, SUPPORT_URL, api, buildText, ctxfmt, dayGroup, fmt, isFork, isPhone, modelName, relTime, store} from "./lib.js";
 import {S, confirmDialog, emit, toast} from "./state.js";
 import {chatInstructions, chatTitle, deleteChat, exportChat, moveToFolder, newChat, newFolder, openChat, pinChat,
         renameChat, renameFolder, deleteFolder, toggleFolder} from "./chats.js";
@@ -323,7 +323,8 @@ export function Sidebar({drawer, open}) {
   return html`<nav ref=${nav} class=${`side${drawer ? " side--drawer" : ""}`} aria-label="Maya" role=${shown ? "dialog" : undefined}
     aria-modal=${shown ? "true" : undefined} inert=${drawer && !open}>
     <div class="side__head" ref=${head}>
-      <span class="side__brand"><${MayaMark}/><span>Maya</span></span>
+      <span class="side__brand"><${MayaMark}/><span>Maya</span>${isFork(S.health) ? html`<a class="badge badge--info side__fork"
+        href=${S.health.build.url} target="_blank" rel="noopener" title=${`This is a fork: ${buildText(S.health.build)}`}>Fork</a>` : null}</span>
       ${drawer
         ? html`<button type="button" class="icon-btn" aria-label="Close the chats" onClick=${() => { S.drawer = false; emit(); }}><${Icon} name="close"/></button>`
         : html`<button type="button" class="icon-btn" aria-label="Close the sidebar" title="Close the sidebar" onClick=${() => setSide(false)}>

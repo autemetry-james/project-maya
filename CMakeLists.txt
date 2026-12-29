@@ -1536,6 +1536,12 @@ if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
   endif()
 
   add_executable(maya src/program/generate.cpp)
+  # the RTX 30 unlock status the dashboard shows (serve/gpu_unlock.py), built with the engine
+  if(MAYA_ENABLE_CUDA AND UNIX)
+    add_executable(maya-unlock-probe tools/unlock_probe.cpp)
+    target_link_libraries(maya-unlock-probe PRIVATE CUDA::cublas CUDA::cudart ${CMAKE_DL_LIBS} Threads::Threads)
+    add_dependencies(maya maya-unlock-probe)
+  endif()
   target_include_directories(maya PRIVATE ${_maya_gpu_include_directories})
   target_link_libraries(maya PRIVATE maya_engine maya_prefill maya_spec ${_maya_gpu_runtime_target})
 

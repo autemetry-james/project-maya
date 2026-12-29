@@ -63,7 +63,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))   # run as a script (run-<model>.bat) as well as a module
-from serve import ds4_vision, gpu_map, hy4_vision, ling_vision, loop_guard, mm3_vision, model_api, model_pull, models, savings  # noqa: E402
+from serve import ds4_vision, gpu_map, gpu_unlock, hy4_vision, ling_vision, loop_guard, mm3_vision, model_api, model_pull, models, savings  # noqa: E402
 from serve import attach, mixed_gpus  # noqa: E402
 from serve import glm_link  # noqa: E402  GLM on an AMD APU + an NVIDIA card ("mixed_gpus")
 from serve import qwen4moe_vision  # noqa: E402  Qwen4: its own Qwen3-VL tower runs in maya-qwen4moe
@@ -176,7 +176,7 @@ from serve.responses import (ResponseStore, input_items, input_page, normalize_r
 from serve.response_config import ENV_KEYS as RESPONSE_ENV_KEYS, limits_from_env  # noqa: E402
 from serve.response_jobs import BackgroundJobs, JobError  # noqa: E402
 from serve.response_store import StoreBusy  # noqa: E402
-from serve.update import RESTART_EXIT, Updater  # noqa: E402
+from serve.update import RESTART_EXIT, Updater, build_info  # noqa: E402
 from serve import glm_dsa_product, glm_dsa_tune  # noqa: E402  (GLM-5.3, glm-dsa: the pack test, its release gate, its knobs)
 from serve import qwen4moe_chat  # noqa: E402  (Qwen4: its end set, its engine's thinking close, its restore points)
 from serve.glm_dsa_template import reads_images  # noqa: E402
@@ -3850,6 +3850,8 @@ class Service:
         self.puller = None                               # serve/model_pull.py: the one model download (the Models page, /api/pull)
         self.unloaded = False                            # the engine was ended by the idle unload (not by a crash)
         self._engine_start = threading.Lock()            # ensure_engine: one start, also with --parallel's requests
+        self.build = build_info()                        # the repository, branch and commit running (a fork says so)
+        self.gpu_unlock = {}                             # serve/gpu_unlock.py: the RTX 30 cards' unlock status
         self.updater = Updater(MAYA_VERSION)             # About > Updates: a newer release, and updating to it
         # The ids that end an answer server-side.  A string that is not a special token in this vocabulary
         # (GLM-5.3 has no <|im_end|>) encodes to its TEXT pieces, whose ids occur inside ordinary answers -
@@ -4960,11 +4962,12 @@ class Service:
                                                "cpu", "ram", "disk_mb", "engram_ms")}}   # (the last four: DeepSeek's)
         hw = dict(tel["now"])
         cards = hw.pop("vram", None)                      # (each card's processes: for the GPU map only)
-        return {"engine": engine, "live": live, "tiers": tiers, "gpu_map": self._gpu_map(cards),
+        static = {**tel["static"], "unlock": self.gpu_unlock} if self.gpu_unlock else tel["static"]
+        return {"engine": engine, "build": self.build, "live": live, "tiers": tiers, "gpu_map": self._gpu_map(cards),
                 "requests": hist[::-1][:None if all_requests else 12],
                 "requests_kept": len(hist), "totals": totals, "loop_guard": guard, "hardware": hw,
                 "hardware_static":
-                tel["static"], "history": tel["history"], "time": now, "reload": reload, "storage": self.storage(),
+                static, "history": tel["history"], "time": now, "reload": reload, "storage": self.storage(),
                 "savings": self.savings.summary() if self.savings is not None else None}
 
     @staticmethod
@@ -8557,7 +8560,7 @@ def make_handler(svc: Service):
                                  # videos: the llama.cpp encoder's (as /v1/models' input_modalities); DeepSeek's and
                                  # MiniMax's engine-run towers read pictures only
                                  "videos": isinstance(svc.vision, Vision),
-                                 "version": MAYA_VERSION, "mcp_tools": bool(svc.mcp), "unloaded": svc.unloaded,
+                                 "version": MAYA_VERSION, "build": svc.build, "mcp_tools": bool(svc.mcp), "unloaded": svc.unloaded,
                                  # the web chat sends past answers' thinking back (a Qwen3.x template keeps it): the
                                  # history then reads as the model wrote it, and the next turn goes on from there
                                  "history_thinking": bool(getattr(svc.template, "keeps_thinking", False)),
@@ -10032,6 +10035,14 @@ def main() -> int:
             pretty = ", ".join(f"{k}={v}" for k, v in sampling_defaults.items())
             print(f"[maya] sampling defaults from the {'config' if 'sampling' in cfg else 'model'}: {pretty}",
                   flush=True)
+        # an RTX 30 card's unlock status, for the Monitor (before anything of ours is on the card; kept until a restart
+        # of the PC, so only the first start after one takes the few seconds)
+        unlock = gpu_unlock.status(gpu_list(cfg), Path(cfg["exe"]).with_name(gpu_unlock.PROBE),
+                                   ROOT / "data" / "gpu-unlock.json", env=env, boot=gpu_unlock.boot_id()) \
+            if cfg.get("backend", "cuda") == "cuda" else {}
+        for i, u in unlock.items():
+            print(f"[maya] GPU {i}: tensor cores {u['state']}" + (f" ({u['ops']:.0f} operations per clock and core)"
+                  if u["ops"] else ""), flush=True)
         vcfg_in = cfg.get("vision") or None
         vlog = (open(cfg["log"], "a", encoding="utf-8") if cfg.get("log") else None) if vcfg_in else None
         # pictures: the encoder's environment, whether it runs on demand, and the engine's environment (one function,
@@ -10175,6 +10186,7 @@ def main() -> int:
     svc.think_budget = int(cfg["thinking_budget"] if cfg.get("thinking_budget") is not None else
                            maya_quants.default_thinking_budget(cfg) if a.engine == "maya" else
                            0 if getattr(svc.template, "inkling", False) else 32768)         if svc.has_think_budget else 0
+    svc.gpu_unlock = unlock if a.engine == "maya" else {}
     svc.idle_unload_s = idle_unload_setting(cfg, cli=a.idle_unload)
     # GLM-5.3 (glm-dsa): a request that asks for Max itself may think up to 65536 tokens while the budget is the
     # default (the owner, 2026-11-07); a budget the user set applies at every level (Service.think_budget_max)

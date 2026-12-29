@@ -1,7 +1,7 @@
 // serve/web/monitor.js - the Monitor: the model's speed and what it is doing now, where its experts live, what fills each
 // GPU, the hardware, and the recent requests - all from the server's /metrics (every second) and the engine's STAT lines.
 import {html, useRef, useState} from "./preact.js";
-import {GIB, ago, ctxfmt, fmt, gb, isPhone, kfmt, rate, store} from "./lib.js";
+import {GIB, ago, ctxfmt, fmt, gb, isPhone, kfmt, rate, store, unlockLabel} from "./lib.js";
 import {S, copyText, emit, toast} from "./state.js";
 import {fetchReport, liveRows, nemochonkOnCpu, qwen4moeOnCpu, reqAll, speculationView, tierShares} from "./server.js";
 import {newChat} from "./chats.js";
@@ -648,8 +648,9 @@ function GpuMap({m}) {
       ${rows.map((r) => {
         const g = r.g, p = g.parts || {}, o = isOpen(r);
         const lent = reading && !g.vision_lent && g.borrow > 0 && p.pool > 0 ? Math.min(100, (100 * g.borrow) / p.pool) : 0;
+        const unlock = unlockLabel(((m.hardware_static || {}).unlock || {})[String(g.index)]);
         const line = html`
-          <span class="gpurow__name"><b>${gpuLabel(g)}</b><span>${[gpuName(g), gpuLayers(g, eng)].filter(Boolean).join(" · ")}</span></span>
+          <span class="gpurow__name"><b>${gpuLabel(g)}${unlock ? html` <span class=${`badge badge--${unlock.cls}`} title=${unlock.title}>${unlock.text}</span>` : null}</b><span>${[gpuName(g), gpuLayers(g, eng)].filter(Boolean).join(" · ")}</span></span>
           <span class="gpurow__track"><span class="gpubar" role="img" onPointerMove=${(e) => move(e, r)}
               aria-label=${`${gpuLabel(g)}: ` + r.segs.map((s) => `${s.label} ${gpuGb(s.bytes)}`).join(", ")}>
               ${r.segs.map((s) => html`<span class="gpubar__seg" data-k=${s.key} style=${`--gm-c:var(--gm-${s.key});flex-grow:${s.bytes / (g.total || 1)}`}>

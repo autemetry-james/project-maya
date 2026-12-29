@@ -6,7 +6,7 @@
 // context size, the port) ask first.  Each page is inset groups of rows (the grouped look); on a phone the dialog opens
 // on the list of pages and a page has a way back to it.
 import {html, useEffect, useRef, useState} from "./preact.js";
-import {MOD, SUPPORT_URL, api, cfmt, ctxfmt, fmt, gb, isPhone, modelName, store} from "./lib.js";
+import {MOD, SUPPORT_URL, api, buildText, cfmt, ctxfmt, fmt, gb, isFork, isPhone, modelName, store} from "./lib.js";
 import {DEFAULTS, LEVELS, P, PENALTIES, PRESETS, S, confirmDialog, copyText, emit, presetOf, resetPrefs, savePrefs, schemeChoice, setScheme, setTheme,
         themeChoice, thinkTitles, toast} from "./state.js";
 import {usd} from "./sidebar.js";
@@ -576,6 +576,7 @@ export function facts() {   // (exported for serve/test_dashboard.py)
              : (hw.gpu_pcie_gen_max || hw.gpu_pcie_gen) ? `Gen${hw.gpu_pcie_gen_max || hw.gpu_pcie_gen}${hw.gpu_pcie_width ? ` x${hw.gpu_pcie_width}` : ""}` : null;
   return [
     ["Version", ver ? `Project Maya v${ver}${eng.version ? ` · engine ${eng.version}` : ""}` : null],
+    ["Build", S.health.build ? `${isFork(S.health) ? "Fork: " : ""}${buildText(S.health.build)}` : null],
     ["Model", eng.model || S.health.model],
     ["Engine", eng.engine_kind ? (ENGINES[eng.engine_kind] || eng.engine_kind) : null],
     // Keep these notices identical to each engine's --version output (LICENSES.md).

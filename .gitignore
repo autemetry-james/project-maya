@@ -40,6 +40,7 @@ td.log
 /.maya-switch.json
 /token-savings.json*
 /vision-memory.json
+/data/gpu-unlock.json
 /answers/
 /run-maya-*.sh
 /run-maya-*.bat

@@ -5,6 +5,16 @@ export const SPRITE = "web/sprite.svg";
 // where Maya can be supported (GitHub Sponsors): a heart by the model's name, beside an update, and on About - never a popup
 export const SUPPORT_URL = "https://github.com/sponsors/mw00";
 
+// the repository, branch and commit running (/health's build: null for an archive), and whether it is a fork
+export const isFork = (health) => !!((health || {}).build || {}).fork;
+export const buildText = (b) => (b ? [b.repo, b.branch, b.commit].filter(Boolean).join(" · ") : "");
+// an RTX 30 card's tensor-core unlock, as the server measured it (serve/gpu_unlock.py); null: not such a card
+export function unlockLabel(u) {
+  const l = {unlocked: ["ok", "Unlocked", "Its tensor cores run at full rate"], locked: ["muted", "Locked", "Its tensor cores run at half rate"],
+             unknown: ["muted", "Unlock unknown", "The unlock could not be measured when Maya started"]}[(u || {}).state];
+  return l ? {cls: l[0], text: l[1], title: l[2] + (u.ops ? `: ${Math.round(u.ops)} operations per clock and core measured (a locked card: 128 at most)` : "")} : null;
+}
+
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 export const fmt = (n, d = 0) => (n == null || Number.isNaN(n) ? "–"
   : Number(n).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d}));

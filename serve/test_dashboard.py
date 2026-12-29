@@ -66,6 +66,17 @@ class Dashboard(unittest.TestCase):
             time.sleep(0.05)
         self.fail("the reload did not end")
 
+    def test_build_and_unlock_reach_the_page(self):
+        self.svc.build = {"repo": "a/project-maya", "fork": True}
+        self.svc.gpu_unlock = {"1": {"state": "unlocked", "ops": 251.9}}
+        def get(path):
+            with urllib.request.urlopen(self.base + path, timeout=10) as r:
+                return json.load(r)
+        self.assertEqual(get("/health")["build"], self.svc.build)
+        m = get("/metrics")
+        self.assertEqual(m["build"], self.svc.build)
+        self.assertEqual(m["hardware_static"]["unlock"], self.svc.gpu_unlock)
+
     def test_health_has_the_version(self):
         s, _, b = self.req("GET", "/health")
         self.assertEqual(json.loads(b)["version"], MAYA_VERSION)
@@ -1197,6 +1208,29 @@ console.log(JSON.stringify(out));""")
         self.assertEqual(got["sets"], ["ram_fetch,disk,promo,engram_ms", "ram_fetch,disk,promo",
                                        "promo,ram_fetch,disk",                    # (Qwen: Promoted since #1103)
                                        "ram_fetch,disk,promo"])                   # (the other engines': unchanged)
+
+    def test_the_fork_label_and_the_unlock_label(self):
+        # a fork says so (sidebar, About's Build row); the official repository, an archive and an older server do not.
+        # An RTX 30's unlock status: three states, nothing for the other cards
+        got = self.node("""
+const lib = await import(web + "/lib.js"), set = await import(web + "/settings.js");
+const fork = {repo: "a/project-maya", url: "https://github.com/a/project-maya", branch: "p40-3090", commit: "1234abcd", fork: true};
+const row = () => (set.facts().find((r) => r[0] === "Build") || [0, null])[1];
+const out = {text: lib.buildText(fork), detached: lib.buildText({...fork, branch: null}), none: lib.buildText(null)};
+st.S.health = {build: fork}; out.row = row(); out.isFork = lib.isFork(st.S.health);
+st.S.health = {build: {...fork, repo: "mw00/project-maya", fork: false}}; out.official = row(); out.officialFork = lib.isFork(st.S.health);
+st.S.health = {}; out.old = row(); out.oldFork = lib.isFork(st.S.health);
+out.unlock = ["unlocked", "locked", "unknown", "odd"].map((state) => lib.unlockLabel({state, ops: state === "unknown" ? null : 251.9}));
+out.noCard = lib.unlockLabel(undefined);
+console.log(JSON.stringify(out));""")
+        self.assertEqual(got["text"], "a/project-maya \u00b7 p40-3090 \u00b7 1234abcd")
+        self.assertEqual((got["detached"], got["none"]), ("a/project-maya \u00b7 1234abcd", ""))
+        self.assertEqual((got["row"], got["isFork"]), ("Fork: " + got["text"], True))
+        self.assertEqual((got["official"], got["officialFork"]), ("mw00/project-maya \u00b7 p40-3090 \u00b7 1234abcd", False))
+        self.assertEqual((got["old"], got["oldFork"]), (None, False))
+        self.assertEqual([u and u["text"] for u in got["unlock"]], ["Unlocked", "Locked", "Unlock unknown", None])
+        self.assertIn("252", got["unlock"][0]["title"])
+        self.assertIsNone(got["noCard"])
 
     def test_ik2_its_levels_its_own_settings_its_name_and_its_monitor(self):
         # Inkling 2 Mini ("inkling-2-mini", maya-ik2): its template's effort levels by name -
