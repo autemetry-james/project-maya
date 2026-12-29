@@ -271,7 +271,7 @@ DEVICE_TABLE = re.compile(r"^__device__[ \t]+(?:__align__[ \t]*\((\d+)\)[ \t]*)?
 
 # kernel-folder conditions that stay AMD's (whole AMD kernels and AMD API calls behind a plain MAYA_USE_HIP): by line,
 # checked to be such a condition - a source that moved stops the pass instead of changing what Intel compiles
-KEEP_AMD = {"src/kernels/cuda/glm_batch.cu": (384, 2106, 3070, 3081, 3496), "src/kernels/cuda/glmd_batch.cu": (1691, 1883),
+KEEP_AMD = {"src/kernels/cuda/glm_batch.cu": (384, 2402, 3366, 3377, 3824), "src/kernels/cuda/glmd_batch.cu": (1691, 1883),
             "src/kernels/cuda/glmd_dec.cu": (271,), "src/kernels/cuda/glmd_volta_idx.cu": (23,),
             "src/kernels/cuda/glm_fast.cu": (12, 42, 1468, 2336, 4734, 4883, 5196, 5225, 5685, 5701, 5721, 5754, 5774, 5802,
                                              5812, 5841, 5862, 5891, 6710, 6917, 7255, 7271, 7345, 7674, 8180,
@@ -398,7 +398,7 @@ LINE_PATCH = {
          "if ((g_.arch == GlmArch::GlmDsa || maya::sycl_compat::glm::big_chunk()) && n_parts_ == 1 && !ring_set && "
          "ring_max > kPreMinSlots)"),
         # (the prompt path's CPU lane: off on Linux unless asked - maya_glm_sycl.h, prefill_cpu_on)
-        (3185, "return v == nullptr || std::atoi(v) != 0;", "return maya::sycl_compat::glm::prefill_cpu_on(v);"),
+        (3271, "return v == nullptr || std::atoi(v) != 0;", "return maya::sycl_compat::glm::prefill_cpu_on(v);"),
     ),
     "src/core/glm_prefill_dsa.cu": (   # (the tile products' checks and their clamp: none on Intel)
         (202, "#if defined(MAYA_USE_HIP)", "#if defined(MAYA_GPU_PORTABLE)"),

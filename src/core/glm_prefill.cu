@@ -75,7 +75,7 @@ namespace maya::core {
 namespace gb = maya::kernels::glmb;
 namespace mmq = maya::prefill::mmq;
 
-#if !defined(MAYA_USE_HIP)
+#if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
 namespace {
 // X16 rows (ldx apart) -> FP32 rows (cols apart): mmq::quantize reads floats
 __global__ void pmmq_f16_to_f32(const __half* __restrict__ x, int ldx, float* __restrict__ y, int cols, int rows) {
@@ -2812,7 +2812,7 @@ bool Glm5Model::prefill_half(int64_t p0, int T, std::string& err, const int32_t*
         if (S->lt) S->lt->rebind(w16_buf, w16_cap, S->ws, S->ws_bytes);
 #endif
 
-#if !defined(MAYA_USE_HIP)
+#if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
         // Pascal: the quantized weight through MMQ (dp4a) as one "expert" every row goes to, instead of
         // dequant-to-FP16 + cuBLAS in FP32.  X16 is widened back to FP32 for the quantizer, so a guarded
         // X16's scaling is undone by f16_guard_after below exactly as on the cuBLAS path.
@@ -2830,8 +2830,8 @@ bool Glm5Model::prefill_half(int64_t p0, int T, std::string& err, const int32_t*
             int tb = Tn;
             while (tb >= 64 && need(tb) > cap) tb /= 2;
             if (tb >= 64) {
-                static std::atomic<bool> said{false};
-                if (!said.exchange(true))
+                static std::atomic<bool> said[16] = {};   // (once a card)
+                if (dev_ >= 0 && dev_ < 16 && !said[dev_].exchange(true))
                     std::fprintf(stderr, "glm prefill: CUDA%d quantized dense projections through MMQ "
                                          "(MAYA_GLM_PASCAL_MMQ=0: cuBLAS)\n", dev_);
                 int32_t* bounds = (int32_t*) base;

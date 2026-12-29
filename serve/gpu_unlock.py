@@ -42,7 +42,7 @@ def _smi(run, *args) -> list[list[str]]:
 
 
 def _measure(run, exe: Path, uuid: str, env: dict) -> float | None:
-    if not exe.is_file() or _smi(run, "-i", uuid, "--query-compute-apps=pid"):
+    if _smi(run, "-i", uuid, "--query-compute-apps=pid"):
         return None
     r = run([str(exe)], capture_output=True, text=True, timeout=PROBE_TIMEOUT, stdin=subprocess.DEVNULL,
             env={**env, "CUDA_VISIBLE_DEVICES": uuid})
@@ -66,6 +66,8 @@ def status(gpus: list[int], exe: Path, cache: Path, env: dict | None = None, run
     among `gpus` ([] = every card)."""
     env = dict(os.environ if env is None else env)
     out: dict = {}
+    if not Path(exe).is_file():         # (Windows, or a build without it: nothing to say)
+        return out
     try:
         rows = _smi(run, "--query-gpu=index,uuid,driver_version,compute_cap")
     except _FAILED:

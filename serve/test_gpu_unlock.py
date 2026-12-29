@@ -103,7 +103,8 @@ class Unlock(unittest.TestCase):
         self.assertEqual(bad[-1].ran, [])                               # (a busy card is not measured)
 
     def test_missing_probe(self):
-        self.assertEqual(self.status(Fake(), exe=self.dir / "none")["1"]["state"], "unknown")
+        # (Windows, Docker or another engine's build alone: no probe there, so nothing is said rather than "unknown")
+        self.assertEqual(self.status(Fake(), exe=self.dir / "none"), {})
 
     def test_no_nvidia_smi_or_odd_answers(self):
         for cards in (OSError("no"), subprocess.TimeoutExpired("n", 10), "", "nonsense\n", "1, GPU-3090, 580.1, [N/A]\n"):

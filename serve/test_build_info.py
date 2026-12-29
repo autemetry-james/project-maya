@@ -74,6 +74,24 @@ class BuildInfo(unittest.TestCase):
         inner.mkdir()
         self.assertIsNone(U.build_info(inner))
 
+    def test_folder_names_in_any_encoding(self):
+        # (git prints paths as UTF-8 bytes whatever Python's own encoding is: a Windows user folder with an accent)
+        import os
+        for name in (b"\xc3\x81lvaro", b"odd-\xff"):
+            with self.subTest(name=name):
+                self.root = Path(os.fsdecode(os.fsencode(Path(self.tmp.name).resolve()) + b"/" + name))
+                self.root.mkdir()
+                self.repo("https://github.com/a/project-maya.git")
+                real = subprocess.run
+                with mock.patch.object(U.subprocess, "run", side_effect=lambda *a, **k: real(
+                        *a, **({"encoding": "ascii", **k} if k.get("text") else k))):
+                    self.assertEqual((U.build_info(self.root) or {}).get("repo"), "a/project-maya")
+
+    def test_nothing_unexpected_stops_the_server(self):
+        self.repo("https://github.com/a/project-maya.git")
+        with mock.patch.object(U, "git", side_effect=AttributeError("stdout is None")):
+            self.assertIsNone(U.build_info(self.root))
+
     def test_no_git(self):
         self.assertIsNone(U.build_info(self.root))                      # not a repository
         for e in (FileNotFoundError("git"), subprocess.TimeoutExpired("git", 10)):

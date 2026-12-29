@@ -79,8 +79,8 @@ def vtuple(v):
 
 
 def git(root, *args, timeout=60):
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout,
-                          stdin=subprocess.DEVNULL)
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, stdin=subprocess.DEVNULL)
 
 
 def last_line(text: str) -> str:
@@ -117,8 +117,8 @@ def build_info(root=ROOT) -> dict | None:
         r = git(root, *args, timeout=10)
         return r.stdout.strip() if r.returncode == 0 else ""
     try:
-        top = ask("rev-parse", "--show-toplevel")      # (an archive unpacked inside another repository is not it)
-        if not top or Path(top).resolve() != Path(root).resolve():
+        r = git(root, "rev-parse", "--show-prefix", timeout=10)
+        if r.returncode != 0 or r.stdout.strip():      # (an archive unpacked inside another repository is not it)
             return None
         remote = origin_remote(root)
         if remote is None:
@@ -126,7 +126,7 @@ def build_info(root=ROOT) -> dict | None:
         return {"repo": remote.slug, "url": f"https://github.com/{remote.slug}",
                 "branch": ask("symbolic-ref", "--quiet", "--short", "HEAD") or None,
                 "commit": ask("rev-parse", "--short=8", "HEAD") or None, "fork": not remote.official}
-    except (OSError, subprocess.SubprocessError):
+    except Exception:                                  # (a label: whatever goes wrong, the server starts without it)
         return None
 
 
