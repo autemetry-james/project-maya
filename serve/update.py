@@ -109,6 +109,27 @@ def origin_repo(root=ROOT) -> str:
     return remote.slug if remote else REPO
 
 
+def build_info(root=ROOT) -> dict | None:
+    """What this folder runs, for the dashboard: {"repo", "url", "branch", "commit", "fork"} - or None for an archive, a
+    remote that is not GitHub's, or a git that fails.  Only the parsed owner/name leaves here, never the remote's URL
+    (it can hold credentials)."""
+    def ask(*args):
+        r = git(root, *args, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    try:
+        top = ask("rev-parse", "--show-toplevel")      # (an archive unpacked inside another repository is not it)
+        if not top or Path(top).resolve() != Path(root).resolve():
+            return None
+        remote = origin_remote(root)
+        if remote is None:
+            return None
+        return {"repo": remote.slug, "url": f"https://github.com/{remote.slug}",
+                "branch": ask("symbolic-ref", "--quiet", "--short", "HEAD") or None,
+                "commit": ask("rev-parse", "--short=8", "HEAD") or None, "fork": not remote.official}
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def summary(notes: str) -> str:
     """A release's first sentence (the notes open with one bold summary sentence)."""
     if not isinstance(notes, str):
