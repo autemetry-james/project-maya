@@ -1612,8 +1612,9 @@ bool Glm5Model::fast_setup(std::string& err) {
             const size_t short_mib = ((need > avail ? need - avail : 0) >> 20) + 1;
             // (#899) a smaller reserve is named only where it can make the room (glmfast::reserve_hint); a reserve set
             // by hand also keeps the start from lowering the default one on a small card (pool_reserve)
-            const std::string res_flag = part_ > 0 && getenv("MAYA_GLM_RESERVE_LATER_MB") ? "--vram-reserve-later-mib"
-                                                                                           : "--vram-reserve-mib";
+            const std::string res_flag = part_ > 0 && getenv("MAYA_GLM_RESERVE_LATER_MB") &&
+                                                 !glmfast::reserve_is_list(getenv("MAYA_GLM_RESERVE_MB"))
+                                             ? "--vram-reserve-later-mib" : "--vram-reserve-mib";
             const size_t res_mib = reserve >> 20;
             const glmfast::ReserveHint hint =
                 glmfast::reserve_hint(pool_b_.reserve_given, avail, need > avail ? need - avail : 0, reserve);
@@ -8831,7 +8832,7 @@ int Glm5Model::fast_sample_verify(maya::kernels::SamplerParams& sp, std::string&
 // growth is already allocated in the state arena) for the driver, the sampler, kernel launches' local memory and what
 // is allocated after the pool (the verify windows' graphs), 700 MiB (1024 on a unified-memory APU), the config's
 // --vram-reserve-mib (MAYA_GLM_RESERVE_MB) - a split's later GPUs --vram-reserve-later-mib (MAYA_GLM_RESERVE_LATER_MB)
-// where it is set.  --expert-cache auto (the default) takes the rest; a number N (MAYA_GLM_EXPERT_CACHE) caps the
+// where it is set; --vram-reserve-mib A,B,C gives each GPU its own.  --expert-cache auto (the default) takes the rest; a number N (MAYA_GLM_EXPERT_CACHE) caps the
 // first GPU's pool at N of its largest expert slots (the later GPUs keep auto).  On a small card whose default reserve
 // would leave the pool short of its floor (floor_b: a route's experts and the spares in every layer), auto lowers the
 // reserve to what leaves exactly that, down to 300 MiB, and the start says so (`adapted`); a reserve set by hand is
@@ -8843,10 +8844,9 @@ int Glm5Model::fast_sample_verify(maya::kernels::SamplerParams& sp, std::string&
 Glm5Model::PoolBudget Glm5Model::pool_budget(size_t free_b, size_t total_b, int part, size_t floor_b, size_t slot_b,
                                              bool unified) {
     PoolBudget b;
-    const char* later = part > 0 ? getenv("MAYA_GLM_RESERVE_LATER_MB") : nullptr;
-    const char* r = later != nullptr && later[0] ? later : getenv("MAYA_GLM_RESERVE_MB");
-    b.reserve_given = r != nullptr && r[0];
-    b.reserve = (size_t) (b.reserve_given ? std::max(0LL, std::atoll(r)) : unified ? 1024 : 700) << 20;
+    const long long r = glmfast::reserve_of(getenv("MAYA_GLM_RESERVE_MB"), getenv("MAYA_GLM_RESERVE_LATER_MB"), part);
+    b.reserve_given = r >= 0;
+    b.reserve = (size_t) (b.reserve_given ? r : unified ? 1024 : 700) << 20;
     if (const char* ec = getenv("MAYA_GLM_EXPERT_CACHE"); ec != nullptr && part == 0)
         b.fixed = std::max(0LL, std::atoll(ec));   // ("auto": 0)
     if (!unified)

@@ -196,6 +196,47 @@ class Settings(unittest.TestCase):
         self.assertNotIn("env", back)
         self.assertEqual(M.settings_of(back)["parallel"], 1)
 
+    def test_glm_vram_kept_free_on_each_gpu(self):
+        cfg = M.read(glm_cfg(self.d))
+        put = lambda c, v, **k: M.apply(c, {"reserve_mib": v, **k})     # noqa: E731
+        three = put(cfg, "700,2048,900", gpus=[0, 1, 2])
+        self.assertEqual(M.flag(three["args"], "--vram-reserve-mib"), "700,2048,900")
+        self.assertEqual(M.settings_of(three)["reserve_mib"], "700,2048,900")
+        # (saving something else keeps it; a blank is that card's default; all blank: no flag)
+        self.assertEqual(M.flag(M.apply(three, {"context": 65536})["args"], "--vram-reserve-mib"), "700,2048,900")
+        self.assertEqual(M.flag(put(three, " , 2048, ")["args"], "--vram-reserve-mib"), ",2048,")
+        self.assertIsNone(M.flag(put(three, ",,")["args"], "--vram-reserve-mib"))
+        self.assertEqual(M.flag(put(three, 1024)["args"], "--vram-reserve-mib"), "1024")
+        for bad, why in (("1,2", "2 values for 3 GPU"), ("1,x,3", "VRAM kept free"), ("1,-2,3", "VRAM kept free"),
+                         ("1,2,70000", "VRAM kept free"), (True, "VRAM kept free"), ("1.5", "VRAM kept free")):
+            with self.assertRaisesRegex(ValueError, why, msg=str(bad)):
+                put(three, bad)
+
+    def test_glm_vram_kept_free_when_the_gpus_change(self):
+        three = M.apply(M.read(glm_cfg(self.d)), {"reserve_mib": "700,2048,900", "gpus": [0, 1, 2]})
+        for gpus, want in (([1], "2048"), ([0, 2], "700,900"), ([1, 2], "2048,900")):   # (each card keeps its own)
+            self.assertEqual(M.flag(M.apply(three, {"gpus": gpus})["args"], "--vram-reserve-mib"), want, gpus)
+        two = M.apply(three, {"gpus": [0, 2]})
+        self.assertEqual(M.flag(M.apply(two, {"gpus": [0, 1, 2]})["args"], "--vram-reserve-mib"), "700,,900")
+
+    def test_glm_later_gpus_reserve_is_shown_and_kept(self):
+        p = glm_cfg(self.d)
+        raw = json.loads(p.read_text())
+        raw["args"] += ["--vram-reserve-mib", "900", "--vram-reserve-later-mib", "500"]
+        raw["gpu"] = [0, 1, 2]
+        p.write_text(json.dumps(raw))
+        cfg = M.read(p)
+        self.assertEqual(M.settings_of(cfg)["reserve_mib"], "900,500,500")
+        same = M.apply(cfg, {"context": 65536})["args"]                 # (untouched: written as it was)
+        self.assertEqual((M.flag(same, "--vram-reserve-mib"), M.flag(same, "--vram-reserve-later-mib")), ("900", "500"))
+        new = M.apply(cfg, {"reserve_mib": "900,2048,500"})["args"]
+        self.assertEqual((M.flag(new, "--vram-reserve-mib"), M.flag(new, "--vram-reserve-later-mib")),
+                         ("900,2048,500", None))
+
+    def test_only_glm_takes_a_reserve_for_each_gpu(self):
+        with self.assertRaisesRegex(ValueError, "whole number"):
+            M.apply(M.read(ds4_cfg(self.d)), {"reserve_mib": "700,800"})
+
     def test_glm_dflash2_only_when_its_drafter_is_here(self):
         cfg = M.read(glm_cfg(self.d))
         self.assertEqual(M.choices(cfg)["draft"], ["mtp"])
@@ -1437,6 +1478,34 @@ console.log(JSON.stringify(r));"""
                                                   "word": True, "ctxAuto": True, "other": True,
                                                   "dec": False, "decBad": True, "list": False, "listOne": False,
                                                   "listBad": True, "listNeg": True})
+
+
+    def test_a_reserve_for_each_gpu(self):
+        import re
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        src = (ROOT / "serve/web/models.js").read_text(encoding="utf-8")
+        parts = [re.search(pat, src, re.S).group(0) for pat in (
+            r"const NUMS = \[.*?\];", r"const DECS = \[.*?\];", r"const whole = [^\n]*;", r"const decimal = [^\n]*;",
+            r"const reserveList = [^\n]*;", r"const mibList = [^\n]*;", r"function badField\(k, v\) \{.*?\n\}",
+            r"function toSend\(d\) \{.*?\n\}", r"const mibAt = [^\n]*;", r"const mibJoin = [^\n]*;",
+            r"const mibSet = [^\n]*;", r"const mibGpus = [^\n]*;")]
+        script = "\n".join(parts) + """
+console.log(JSON.stringify({
+  at: [mibAt(700, 1), mibAt("700,2048,", 1), mibAt("700,2048,", 2), mibAt(null, 0)],
+  set: [mibSet(null, 1, "2048", 3), mibSet(700, 1, "2048", 3), mibSet("700,2048,700", 1, "700", 3), mibSet(",2048,", 1, "", 3)],
+  gpus: [mibGpus("700,2048,900", [0, 1, 2], [0, 2]), mibGpus("700,900", [0, 2], [0, 1, 2]), mibGpus(700, [0], [0, 1])],
+  bad: ["700,2048,", "700,x", "700,-1", 700, ""].map((v) => badField("reserve_mib", v)),
+  send: ["700,2048,700", "700", ""].map((v) => toSend({reserve_mib: v}).reserve_mib)}));"""
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), {
+            "at": [700, "2048", "", ""], "set": [",2048,", "700,2048,700", "700", ""],
+            "gpus": ["700,900", "700,,900", 700], "bad": [False, True, True, False, False],
+            "send": ["700,2048,700", 700, None]})
 
 
 @unittest.skipUnless(__import__("shutil").which("node"), "Node.js is not installed")

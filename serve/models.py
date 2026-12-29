@@ -874,7 +874,7 @@ def settings_of(cfg: dict) -> dict:
             out["mmap"] = "auto"
         return out
     ec, pf = flag(args, "--expert-cache", "auto"), flag(args, "--prefill", "auto")
-    out.update(images=bool(cfg.get("vision")), reserve_mib=_int(flag(args, "--vram-reserve-mib")),
+    out.update(images=bool(cfg.get("vision")), reserve_mib=glm_reserve(args, len(out["gpus"])),
                parallel=_int(flag(args, "--parallel"), 1), draft="dflash2" if flag(args, "--dflash") else "mtp",
                expert_cache=None if ec == "auto" else _int(ec), prefill=None if pf == "auto" else _int(pf),
                kv_streaming=glm_streams(cfg), kv_resident=_int(flag(args, "--kv-resident")))
@@ -883,6 +883,36 @@ def settings_of(cfg: dict) -> dict:
     if not G53.kv_streaming_taken() and G53.config_is_glm_dsa(cfg):   # (the gate closed: apply() writes it off)
         out.update(kv_streaming=False, kv_resident=None)
     return out
+
+
+def glm_reserve(args: list, n_gpus: int):
+    """GLM's VRAM kept free as the page shows it: a number for every GPU, or "700,2048,700" - one per GPU in the config's
+    order, a blank for a GPU on the default; None: all on it.  --vram-reserve-later-mib is shown as the later GPUs'."""
+    v, later = flag(args, "--vram-reserve-mib"), _int(flag(args, "--vram-reserve-later-mib"))
+    if later is None and "," not in str(v):
+        return _int(v)
+    each = [x.strip() for x in str(v).split(",")] if "," in str(v) else [str(v)] + [""] * (n_gpus - 1)
+    each = (each + [""] * n_gpus)[:n_gpus]
+    each = [x if _int(x) is not None else str(later) if i and later is not None else "" for i, x in enumerate(each)]
+    return _reserve_joined(each)
+
+
+def _reserve_joined(each: list):
+    """One value per GPU as the flag takes it: one number where they are all the same, None where all are blank."""
+    if len(set(each)) <= 1:
+        return _int(each[0]) if each else None
+    return ",".join(each)
+
+
+def _reserve_mib_each(v, n_gpus: int, what: str):
+    """--vram-reserve-mib A,B,.. from the page: 0 to 65536 or a blank for each of the GPUs."""
+    each = [p.strip() for p in str(v).split(",")]
+    for p in each:
+        if p and not (p.isascii() and p.isdigit() and int(p) <= 65536):
+            raise ValueError(f"{what}: a whole number of MiB from 0 to 65536 for each GPU, or a blank for its default")
+    if len(each) != n_gpus:
+        raise ValueError(f"{what}: {len(each)} values for {n_gpus} GPU(s) - one number, or one per GPU")
+    return _reserve_joined(each)
 
 
 def glm53_kv_bytes(cfg: dict) -> int | None:
@@ -1072,8 +1102,16 @@ def apply(cfg: dict, settings: dict) -> dict:
     else:
         out.pop("env", None)
 
-    reserve = _num(s, "reserve_mib", 0, 65536, "VRAM kept free") if fam not in ("minimax", "hy4", "ik2", "qwen4moe", "nemochonk", "ling") \
-        else None
+    if fam == "glm":                                   # (one number, or one per GPU)
+        v, was = s.get("reserve_mib"), gpus_of(cfg)
+        if "reserve_mib" not in settings and "," in str(v) and out.get("gpu", was) != was:   # (each card keeps its own)
+            of = dict(zip(was, str(v).split(",")))
+            v = _reserve_joined([of.get(g, "") for g in out["gpu"]])
+        reserve = _reserve_mib_each(v, len(set(gpus)), "VRAM kept free") if "," in str(v) else \
+            _num({"reserve_mib": v}, "reserve_mib", 0, 65536, "VRAM kept free")
+    else:
+        reserve = _num(s, "reserve_mib", 0, 65536, "VRAM kept free") if fam not in ("minimax", "hy4", "ik2", "qwen4moe", "nemochonk", "ling") \
+            else None
     if fam == "qwen4moe":
         # (maya-qwen4moe: --max-context above; the GPUs - --gpus counts the cards the config picks, in their order, as
         #  maya-hy4's and maya-ling's; the cache's format; drafting where it changes; the VRAM kept free, the prompt
@@ -1450,8 +1488,10 @@ def apply(cfg: dict, settings: dict) -> dict:
             out["vision"] = out.pop("vision_off")
         elif not s.get("images") and out.get("vision"):
             out["vision_off"] = out.pop("vision")       # (kept, so Images can be switched on again)
-        args = set_flag(args, "--vram-reserve-mib", reserve) if reserve is not None else \
-            drop_flag(args, "--vram-reserve-mib")
+        if reserve != glm_reserve(args, len(gpus_of(cfg))) or "gpu" in out and out["gpu"] != gpus_of(cfg):
+            args = drop_flag(args, "--vram-reserve-later-mib")   # (its GPUs are in the list now)
+            args = set_flag(args, "--vram-reserve-mib", reserve) if reserve is not None else \
+                drop_flag(args, "--vram-reserve-mib")
         # (a flag the config does not have is written only when its value changes: a config from an older setup, run
         #  by the engine it was built with, keeps its command - that engine may not know the newer flags)
         ec = _num(s, "expert_cache", 1, 1000000, "Expert cache")

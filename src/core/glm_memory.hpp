@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -63,6 +64,41 @@ inline size_t expert_pool_budget(bool unified, size_t device_free, size_t ram_av
     if (!unified) return device_free > reserve ? device_free - reserve : 0;
     const size_t room = ram_available > ram_headroom ? ram_available - ram_headroom : 0;
     return std::min(expert_bytes, room > reserve ? room - reserve : 0);
+}
+
+// --vram-reserve-mib (MAYA_GLM_RESERVE_MB) as given: one figure for every GPU, or one per GPU in the split's order
+// (700,2048,700).  In a list a blank, and a GPU past its end, is not given.
+inline bool reserve_is_list(const char* v) { return v != nullptr && std::string(v).find(',') != std::string::npos; }
+inline std::string reserve_item(const std::string& list, size_t i) {
+    size_t at = 0;
+    for (; i > 0 && at != std::string::npos; --i) {
+        at = list.find(',', at);
+        if (at != std::string::npos) ++at;
+    }
+    if (at == std::string::npos) return "";
+    std::string t = list.substr(at, list.find(',', at) - at);
+    t.erase(0, std::min(t.find_first_not_of(" \t"), t.size()));
+    t.erase(t.find_last_not_of(" \t") + 1);
+    return t;
+}
+inline bool reserve_list_ok(const std::string& v) {
+    bool any = false;
+    for (size_t i = 0, n = (size_t) std::count(v.begin(), v.end(), ',') + 1; i < n; ++i) {
+        const std::string t = reserve_item(v, i);
+        if (t.empty()) continue;
+        if (t.size() > 7 || t.find_first_not_of("0123456789") != std::string::npos) return false;
+        any = true;
+    }
+    return any;
+}
+// The MiB kept free on part `part` of a split (0: the first GPU), -1: not given (the default).  A GPU's own figure in
+// a list comes first, then --vram-reserve-later-mib (`later`) on the later GPUs, then the one figure for all.
+inline long long reserve_of(const char* given, const char* later, int part) {
+    const bool list = reserve_is_list(given);
+    std::string t = list ? reserve_item(given, (size_t) std::max(part, 0)) : "";
+    if (t.empty() && part > 0 && later != nullptr) t = later;
+    if (t.empty() && !list && given != nullptr) t = given;
+    return t.empty() ? -1 : std::max(0LL, std::atoll(t.c_str()));
 }
 
 // The VRAM kept free beside a discrete card's expert pool: the reserve, except on a small card where the default

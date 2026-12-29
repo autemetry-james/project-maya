@@ -81,6 +81,11 @@
 .mdl-num { display: inline-flex; align-items: center; gap: 8px; }
 .mdl-num .input--num { width: 96px; height: 34px; text-align: right; }
 .mdl-num > span { min-width: 44px; font-size: var(--st-fs-sm); color: var(--st-ink-muted); }
+/* a number for each GPU (GLM's VRAM kept free) */
+.mdl-each { display: grid; gap: 8px; margin-top: 10px; }
+.mdl-each > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mdl-each > div > span:first-child { min-width: 0; font-size: var(--st-fs-sm); color: var(--st-ink-muted); }
+.mdl-each b { color: var(--st-ink); font-weight: 600; margin-right: 4px; }
 .mdl-step { display: inline-flex; align-items: center; height: 34px; border: 1px solid transparent; background: var(--st-fill); border-radius: var(--st-r-row); }
 .mdl-step button { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--st-ink); }
 .mdl-step button:first-child { border-radius: 9px 0 0 9px; }

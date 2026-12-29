@@ -50,6 +50,7 @@
 #include "maya/prefill/failure.hpp"
 #include "maya/core/native_dense.hpp"
 #include "maya/core/glm_model.hpp"
+#include "../core/glm_memory.hpp"   // --vram-reserve-mib, one per GPU
 #include "maya/core/mtp_rows.hpp"
 #include "maya/core/split_groups.hpp"
 #include "maya/core/prefix_cut.hpp"
@@ -268,6 +269,7 @@ struct Options {
     /// Plan v0.3 P4: `--expert-cache auto` sizes the VRAM tier from what is free after the weights, the session
     /// and the KV state, minus this reserve for the graphs, the hit scratch and the head.
     int vram_reserve_mib = 700;
+    std::string vram_reserve_each;     ///< --vram-reserve-mib A,B,.. (--glm-pack): one per GPU, a blank: the default
     bool vram_reserve_given = false;   ///< --vram-reserve-mib on the command line (--glm-pack: a small card's default gives way)
     /// `--vram-reserve-later-mib N` (--glm-pack): the reserve on a layer split's later GPUs (-1: --vram-reserve-mib's)
     int vram_reserve_later_mib = -1;
@@ -396,7 +398,8 @@ void usage() {
                  "                       VRAM less the reserve and checks it again once written; N caps the first\n"
                  "                       GPU's at N of its largest experts.  Env: MAYA_GLM_EXPERT_CACHE\n"
                  "  --vram-reserve-mib N (--glm-pack) VRAM kept free beside the expert pool (default 700; a small\n"
-                 "                       card's gives way to the pool's floor).  Env: MAYA_GLM_RESERVE_MB\n"
+                 "                       card's gives way to the pool's floor), or one per GPU: 700,2048,700 (a blank:\n"
+                 "                       that GPU's default).  Env: MAYA_GLM_RESERVE_MB\n"
                  "  --vram-reserve-later-mib N  (--glm-pack) the same on a split's later GPUs (default: the above).\n"
                  "                       Env: MAYA_GLM_RESERVE_LATER_MB\n"
                  "  --glm-ram-resident   the pinned RAM tier holds every expert VRAM does not, and nothing is evicted\n"
@@ -4365,6 +4368,11 @@ static int glm_pack_generate(const Options& o) {
                                  "only just fits the model (the VRAM reserve was lowered to %d MiB so the expert pool "
                                  "fits): requests may stall. Close other programs that use the GPU, or lower "
                                  "--max-context\n", pv.dev, (long long) fm, pv.reserve_mib);
+        } else if (maya::core::glmfast::reserve_is_list(std::getenv("MAYA_GLM_RESERVE_MB"))) {
+            std::fprintf(stderr, "maya serve: CUDA%d: %lld MiB of VRAM free with everything loaded - LOW: requests may "
+                                 "stall; make number %zu in --vram-reserve-mib (the config's args) %lld, or lower "
+                                 "--max-context\n", pv.dev, (long long) fm, i + 1,
+                         (long long) (pv.reserve_mib + (i == 0 ? 512 : 768) - fm));
         } else {
             std::fprintf(stderr, "maya serve: CUDA%d: %lld MiB of VRAM free with everything loaded - LOW: requests may "
                                  "stall; add %s %lld to the config's args (or lower --max-context)\n", pv.dev,
@@ -4944,7 +4952,9 @@ int main(int argc, char** argv) {
         else if (a == "--expert-cache-remote-placement")
             o.expert_cache_remote_placement = next("--expert-cache-remote-placement");
         else if (a == "--vram-reserve-mib") {
-            o.vram_reserve_mib = std::atoi(next("--vram-reserve-mib"));
+            const std::string v = next("--vram-reserve-mib");
+            if (v.find(',') != std::string::npos) o.vram_reserve_each = v;
+            else o.vram_reserve_mib = std::atoi(v.c_str());
             o.vram_reserve_given = true;
         }
         else if (a == "--vram-reserve-later-mib") o.vram_reserve_later_mib = std::atoi(next("--vram-reserve-later-mib"));
@@ -5115,15 +5125,25 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "maya generate: --vram-reserve-mib and --vram-reserve-later-mib take 0 or more MiB\n");
             return 2;
         }
+        if (!o.vram_reserve_each.empty() && !maya::core::glmfast::reserve_list_ok(o.vram_reserve_each)) {
+            std::fprintf(stderr, "maya generate: --vram-reserve-mib takes a number of MiB, or one per GPU, a blank for "
+                                 "a GPU's default (700,2048,700 or ,2048,), not %s\n", o.vram_reserve_each.c_str());
+            return 2;
+        }
         if (o.expert_cache != 0)
             set_env("MAYA_GLM_EXPERT_CACHE", o.expert_cache < 0 ? "auto" : std::to_string(o.expert_cache).c_str());
-        if (o.vram_reserve_given) set_env("MAYA_GLM_RESERVE_MB", std::to_string(o.vram_reserve_mib).c_str());
+        if (o.vram_reserve_given) set_env("MAYA_GLM_RESERVE_MB", o.vram_reserve_each.empty()
+                                              ? std::to_string(o.vram_reserve_mib).c_str() : o.vram_reserve_each.c_str());
         if (o.vram_reserve_later_mib >= 0)
             set_env("MAYA_GLM_RESERVE_LATER_MB", std::to_string(o.vram_reserve_later_mib).c_str());
         if (o.pack != "pack/full") {
             std::fprintf(stderr, "maya generate: note: --glm-pack supersedes --pack (%s ignored)\n", o.pack.c_str());
         }
         return glm_pack_generate(o);
+    }
+    if (!o.vram_reserve_each.empty()) {
+        std::fprintf(stderr, "maya generate: --vram-reserve-mib: one number per GPU goes with --glm-pack only\n");
+        return 2;
     }
     // Layer split (multi-GPU): the later stages run layers [K_i, K_i+1) on their own GPUs (--split-device, default
     // the next visible ones); "auto" places the K from each GPU's free VRAM once the weights are in (below).  Across

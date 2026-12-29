@@ -205,6 +205,7 @@ const DECS = ["reserve_gb", "cache_gb", "dspark_conf"];   // (a decimal: 0.7, 1.
 function badField(k, v) {
   if (k === "tp" && v === "auto") return false;
   if (k === "reserve_gb" && reserveList(v)) return false;   // (one number, or one per GPU: 8,0)
+  if (k === "reserve_mib" && mibList(v)) return false;      // (GLM: 700,2048,700)
   return (NUMS.includes(k) && !whole(v)) || (DECS.includes(k) && !decimal(v));
 }
 function toSend(d) {
@@ -281,6 +282,13 @@ const whole = (v) => v === "" || v == null || /^\s*\d+\s*$/.test(String(v));
 const decimal = (v) => v === "" || v == null || /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(String(v));
 // (a decimal, or one per GPU in order: --reserve-gb 8,0 on every engine that has it)
 const reserveList = (v) => v === "" || v == null || /^\s*(\d+\.?\d*|\.\d+)(\s*,\s*(\d+\.?\d*|\.\d+)){0,15}\s*$/.test(String(v));
+
+// GLM's --vram-reserve-mib: a number for every GPU, or one per GPU in order, a blank for the default (700,2048,)
+const mibList = (v) => v === "" || v == null || /^\s*\d*\s*(,\s*\d*\s*){0,15}$/.test(String(v));
+const mibAt = (v, i) => (String(v ?? "").includes(",") ? (String(v).split(",")[i] ?? "").trim() : v ?? "");
+const mibJoin = (each) => (each.every((x) => String(x) === String(each[0])) ? each[0] : each.join(","));
+const mibSet = (v, i, x, n) => mibJoin(Array.from({length: n}, (_, j) => (j === i ? x.replace(/,/g, "") : mibAt(v, j))));
+const mibGpus = (v, from, to) => (String(v ?? "").includes(",") ? mibJoin(to.map((g) => (from.includes(g) ? mibAt(v, from.indexOf(g)) : ""))) : v);
 
 function Row({label, flag, hint, changed, children, below, warn}) {
   return html`<div class="mdl-field">
@@ -377,11 +385,20 @@ function fieldsOf(m, d) {
     below=${html`<div class="mdl-gpus">${(MS.data.gpus || []).map((g) => {
       const on = d.gpus.includes(g.index);
       return html`<button type="button" role="checkbox" aria-checked=${String(on)} class="mdl-gpu"
-        onClick=${() => { if (on && d.gpus.length === 1) return; setDraft({gpus: on ? d.gpus.filter((x) => x !== g.index) : [...d.gpus, g.index].sort((a, b) => a - b)}); }}>
+        onClick=${() => { if (on && d.gpus.length === 1) return;
+          const to = on ? d.gpus.filter((x) => x !== g.index) : [...d.gpus, g.index].sort((a, b) => a - b);
+          setDraft(glm ? {gpus: to, reserve_mib: mibGpus(d.reserve_mib, d.gpus, to)} : {gpus: to}); }}>
         <span class="mdl-gpu__box">${on ? html`<${Icon} name="check" sm/>` : null}</span>
         <span><b>GPU ${g.index}</b><span>${[shortGpu(g.name), g.vram_gb ? `${fmt(g.vram_gb)} GB` : null].filter(Boolean).join(" · ") || "on this PC"}</span></span></button>`;
     })}</div>`}/>`;
-  const reserve = html`<${Row} label="VRAM kept free" flag=${glm ? "--vram-reserve-mib" : "--reserve-mib"} changed=${ch("reserve_mib")}
+  const gpuName = (i) => shortGpu(((MS.data.gpus || []).find((g) => g.index === i) || {}).name || "");
+  const reserve = glm && d.gpus.length > 1 ? html`<${Row} label="VRAM kept free" flag="--vram-reserve-mib" changed=${ch("reserve_mib")}
+    hint="On each GPU, for the driver, the desktop and other programs. Empty: 700 MiB."
+    warn=${mibList(d.reserve_mib) ? null : "Whole numbers of MiB, or empty for the default."}
+    below=${html`<div class="mdl-each">${d.gpus.map((g, i) => html`<div key=${g}><span><b>GPU ${g}</b> ${gpuName(g)}</span>
+      <${Num} label=${`VRAM kept free on GPU ${g}`} value=${mibAt(d.reserve_mib, i)} ph="700" unit="MiB"
+        on=${(v) => setDraft({reserve_mib: mibSet(d.reserve_mib, i, v, d.gpus.length)})}/></div>`)}</div>`}/>`
+    : html`<${Row} label="VRAM kept free" flag=${glm ? "--vram-reserve-mib" : "--reserve-mib"} changed=${ch("reserve_mib")}
     hint=${glm ? "For the driver, the desktop and other programs. Empty: 700 MiB." : "Per GPU, for the driver, the desktop and other programs. Empty: the engine's own."}
     warn=${whole(d.reserve_mib) ? null : "A whole number of MiB, or empty for the default."}>
     <${Num} label="VRAM kept free" value=${d.reserve_mib} ph=${glm ? "700" : "default"} unit="MiB / GPU" on=${(v) => setDraft({reserve_mib: v})}/><//>`;

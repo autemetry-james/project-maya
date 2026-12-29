@@ -172,6 +172,23 @@ int main() {
         assert(complete_pool_on());
         set(nullptr);
     }
+    // --vram-reserve-mib: one figure for every GPU, or one per GPU in order; blank or past the list's end: not given
+    {
+        using maya::core::glmfast::reserve_of;
+        using maya::core::glmfast::reserve_list_ok;
+        assert(reserve_of(nullptr, nullptr, 0) == -1 && reserve_of("", nullptr, 1) == -1);
+        assert(reserve_of("900", nullptr, 0) == 900 && reserve_of("900", nullptr, 2) == 900);
+        assert(reserve_of("900", "500", 0) == 900 && reserve_of("900", "500", 2) == 500);   // the later GPUs' own
+        assert(reserve_of(nullptr, "500", 0) == -1 && reserve_of(nullptr, "500", 1) == 500);
+        assert(reserve_of("700,2048,0", nullptr, 0) == 700 && reserve_of("700,2048,0", nullptr, 1) == 2048);
+        assert(reserve_of("700,2048,0", nullptr, 2) == 0);
+        assert(reserve_of(",2048,", nullptr, 0) == -1 && reserve_of(",2048,", nullptr, 1) == 2048);
+        assert(reserve_of(",2048,", nullptr, 2) == -1 && reserve_of("700,2048", nullptr, 2) == -1);
+        assert(reserve_of("700,2048,", "500", 1) == 2048 && reserve_of("700,2048,", "500", 2) == 500);
+        assert(reserve_of(" 700 , 2048 ", nullptr, 1) == 2048 && reserve_of("-5", nullptr, 0) == 0);
+        for (const char* ok : {"0", "700", "700,2048,700", ",2048,", "700, 2048"}) assert(reserve_list_ok(ok));
+        for (const char* bad : {"", ",", "-1", "7x", "700,-1", "1.5", "700;1", "99999999999999999999"}) assert(!reserve_list_ok(bad));
+    }
     // The pool's reserve: 700 MiB, except where it leaves the pool short of its floor (here 2 GiB) - an automatic budget
     // then lowers it to leave exactly the floor, never below 300 MiB; one set by hand or a fixed budget keeps it
     using maya::core::glmfast::pool_reserve;
