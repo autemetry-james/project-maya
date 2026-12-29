@@ -1,3 +1,6 @@
+> [!NOTE]
+> **This is a fork of [mw00/project-maya](https://github.com/mw00/project-maya)**, based on v1.2.45 and tuned for 2x Tesla P40 + 1x RTX 3090. It reads GLM-5.3-Flash prompts faster on Pascal cards (8K prompts: Maya-M 209 → 389 tokens/s, Maya-S24 228 → 460, with `MAYA_GLM_PREFILL_MIN_CHUNKS=3` set in the config's `"env"`), sets the VRAM kept free separately for each GPU, and shows in the dashboard that it is a fork and whether an RTX 30 card is [unlocked](https://github.com/Zagitta/gpu-unlock). [Details and measurements](docs/superpowers/specs/2026-12-29-p40-3090-prefill-design.md). Everything else is the original project's work.
+
 <p align="center">English | <a href="README.ja.md">日本語</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.pt-BR.md">Português</a></p>
 
 <p align="center"><img src="assets/maya-logo.png" width="128" alt="Maya logo"></p>
