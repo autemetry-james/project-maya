@@ -3679,7 +3679,9 @@ static void attn_check_f32(const float* q_abs, const uint16_t* lat, const int* c
             den += rd;
             worst = std::max(worst, std::sqrt(rn / std::max(1e-30, rd)));
         }
-        std::fprintf(stderr, "glm_batch attention check: %d tokens, rel L2 %.3e, worst head %.3e\n", T,
+        int dev = 0;   // (a mixed split runs a different kernel on each kind of card)
+        cudaGetDevice(&dev);
+        std::fprintf(stderr, "glm_batch attention check: CUDA%d %d tokens, rel L2 %.3e, worst head %.3e\n", dev, T,
                      std::sqrt(num / std::max(1e-30, den)), worst);
     }
     cudaGetLastError();
